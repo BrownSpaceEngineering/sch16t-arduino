@@ -956,11 +956,35 @@ int SCH1_init(SCH1_filter_t sFilter, SCH1_sensitivity_t sSensitivity,
     return ret;
 }
 
-void get_snbr(uint16_t *sn_id1, uint16_t *sn_id2, uint16_t *sn_id3) {
+char toHexChar(uint8_t n) {
+    n &= 0xF;
+    if (n < 10) {
+        return n + '0';
+    }
+    return 'A' - 10 + n;
+}
+
+void get_snbr(char* strBuffer) {
+    uint16_t sn_id1, sn_id2, sn_id3;
     spi48_send_request(REQ_READ_SN_ID1);
-    *sn_id1 = SPI48_DATA_UINT16(spi48_send_request(REQ_READ_SN_ID2));
-    *sn_id2 = SPI48_DATA_UINT16(spi48_send_request(REQ_READ_SN_ID3));
-    *sn_id3 = SPI48_DATA_UINT16(spi48_send_request(REQ_READ_SN_ID3));
+    sn_id1 = SPI48_DATA_UINT16(spi48_send_request(REQ_READ_SN_ID2));
+    sn_id2 = SPI48_DATA_UINT16(spi48_send_request(REQ_READ_SN_ID3));
+    sn_id3 = SPI48_DATA_UINT16(spi48_send_request(REQ_READ_SN_ID3));
+
+    // Build serial number string
+    // We don't have snprintf, but this is left here for reference
+    // snprintf(strBuffer, 14, "%05d%01X%04X", sn_id2, sn_id1 & 0x000F, sn_id3);
+    strBuffer[0] = (sn_id2 / 10000) + '0';
+    strBuffer[1] = ((sn_id2 / 1000) % 10) + '0';
+    strBuffer[2] = ((sn_id2 / 100) % 10) + '0';
+    strBuffer[3] = ((sn_id2 / 10) % 10) + '0';
+    strBuffer[4] = (sn_id2 % 10) + '0';
+    strBuffer[5] = toHexChar(sn_id1);
+    strBuffer[6] = toHexChar(sn_id3 >> 12);
+    strBuffer[7] = toHexChar(sn_id3 >> 8);
+    strBuffer[8] = toHexChar(sn_id3 >> 4);
+    strBuffer[9] = toHexChar(sn_id3 >> 0);
+    strBuffer[10] = '\0';
 }
 
 void setup() {
@@ -988,14 +1012,9 @@ void setup() {
     }
     Serial.println("Sensor successfully initialized!");
 
-    uint16_t sn_id1, sn_id2, sn_id3;
-    get_snbr(&sn_id1, &sn_id2, &sn_id3);
-    Serial.print("sn_id1: ");
-    Serial.println(sn_id1);
-    Serial.print("sn_id2: ");
-    Serial.println(sn_id2);
-    Serial.print("sn_id3: ");
-    Serial.println(sn_id3);
+    char snbr[15];
+    get_snbr(snbr);
+    Serial.println(snbr);
 }
 
 void loop() {}
