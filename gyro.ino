@@ -152,6 +152,16 @@ typedef struct {
     bool frame_error;
 } SCH1_raw_data_t;
 
+// SCH1 scaled measurement results
+typedef struct {
+    float Rate1[3];
+    float Rate2[3];
+    float Acc1[3];
+    float Acc2[3];
+    float Acc3[3];
+    float Temp;
+} SCH1_result_t;
+
 constexpr int EXTRESN_PIN = 8;
 constexpr int CS_PIN = 10;
 constexpr int MOSI_PIN = 11;
@@ -163,8 +173,9 @@ const SCH1_sensitivity_t SENSITIVITY = {
     .Rate1 = 1600, .Rate2 = 1600, .Acc1 = 3200, .Acc2 = 3200, .Acc3 = 3200};
 const SCH1_decimation_t DECIMATION = {.Rate2 = 32, .Acc2 = 32};
 
-volatile SCH1_raw_data_t SCH1_data;
-volatile uint32_t num_samples = 0;
+SCH1_raw_data_t SCH1_raw_data;
+SCH1_result_t SCH1_result;
+uint32_t num_samples = 0;
 
 /**
  * @brief Calculate CRC8 for the 48-bit SPI-frame.
@@ -1025,6 +1036,27 @@ void SCH1_getData(SCH1_raw_data_t *data) {
     data->Temp_raw = SPI48_DATA_INT32(temp_raw) >> 4;
 }
 
+/**
+ * @brief Convert summed raw data from sensor to real values. Also calculate
+ * averages values.
+ *
+ * @param data_in - pointer to summed raw data from sensor
+ *        data_out - pointer to converted values
+ *
+ * @return None
+ */
+void SCH1_convert_data(SCH1_raw_data_t *data_in, SCH1_result_t *data_out) {
+    // Convert from raw counts to sensitivity
+    for (int i = 0; i < 3; i++) {
+        data_out->Rate1[i] =
+            (float)data_in->Rate1_raw[i] / ((float)SENSITIVITY.Rate1);
+        data_out->Acc1[i] =
+            (float)data_in->Acc1_raw[i] / ((float)SENSITIVITY.Acc1);
+    }
+    // Convert temperature and calculate average
+    data_out->Temp = ((float)data_in->Temp_raw) / 100.0f;
+}
+
 char toHexChar(uint8_t n) {
     n &= 0xF;
     if (n < 10) {
@@ -1121,12 +1153,49 @@ void print_sch1_raw_data(SCH1_raw_data_t *data) {
     Serial.println(data->Temp_raw);
 }
 
+void print_sch1_converted_data(SCH1_result_t *data) {
+    Serial.print("Rate1[0]: ");
+    Serial.println(data->Rate1[0]);
+    Serial.print("Rate1[1]: ");
+    Serial.println(data->Rate1[1]);
+    Serial.print("Rate1[2]: ");
+    Serial.println(data->Rate1[2]);
+    // Serial.print("Rate2_raw[0]: ");
+    // Serial.println(data->Rate2_raw[0]);
+    // Serial.print("Rate2_raw[1]: ");
+    // Serial.println(data->Rate2_raw[1]);
+    // Serial.print("Rate2_raw[2]: ");
+    // Serial.println(data->Rate2_raw[2]);
+    Serial.print("Acc1[0]: ");
+    Serial.println(data->Acc1[0]);
+    Serial.print("Acc1[1]: ");
+    Serial.println(data->Acc1[1]);
+    Serial.print("Acc1[2]: ");
+    Serial.println(data->Acc1[2]);
+    // Serial.print("Acc2_raw[0]: ");
+    // Serial.println(data->Acc2_raw[0]);
+    // Serial.print("Acc2_raw[1]: ");
+    // Serial.println(data->Acc2_raw[1]);
+    // Serial.print("Acc2_raw[2]: ");
+    // Serial.println(data->Acc2_raw[2]);
+    // Serial.print("Acc3_raw[0]: ");
+    // Serial.println(data->Acc3_raw[0]);
+    // Serial.print("Acc3_raw[1]: ");
+    // Serial.println(data->Acc3_raw[1]);
+    // Serial.print("Acc3_raw[2]: ");
+    // Serial.println(data->Acc3_raw[2]);
+    Serial.print("Temp: ");
+    Serial.println(data->Temp);
+}
+
 void loop() {
-    SCH1_getData(&SCH1_data);
+    SCH1_getData(&SCH1_raw_data);
     num_samples++;
     Serial.println();
     Serial.print("Sample number: ");
     Serial.println(num_samples);
-    print_sch1_raw_data(&SCH1_data);
+    print_sch1_raw_data(&SCH1_raw_data);
+    SCH1_convert_data(&SCH1_raw_data, &SCH1_result);
+    print_sch1_converted_data(&SCH1_result);
     delay(100);
 }
