@@ -141,18 +141,30 @@ typedef struct {
     uint16_t Acc_Z;
 } SCH1_status_t;
 
+// SCH1 raw unprocessed data values
+typedef struct {
+    int32_t Rate1_raw[3];
+    int32_t Rate2_raw[3];
+    int32_t Acc1_raw[3];
+    int32_t Acc2_raw[3];
+    int32_t Acc3_raw[3];
+    int32_t Temp_raw;
+    bool frame_error;
+} SCH1_raw_data_t;
+
 constexpr int EXTRESN_PIN = 8;
 constexpr int CS_PIN = 10;
 constexpr int MOSI_PIN = 11;
 constexpr int MISO_PIN = 12;
 constexpr int SCK_PIN = 13;
 
-char serial_num[15];
-int init_status;
 const SCH1_filter_t FILTER = {.Rate12 = 30, .Acc12 = 30, .Acc3 = 30};
 const SCH1_sensitivity_t SENSITIVITY = {
     .Rate1 = 1600, .Rate2 = 1600, .Acc1 = 3200, .Acc2 = 3200, .Acc3 = 3200};
 const SCH1_decimation_t DECIMATION = {.Rate2 = 32, .Acc2 = 32};
+
+volatile SCH1_raw_data_t SCH1_data;
+volatile uint32_t num_samples = 0;
 
 /**
  * @brief Calculate CRC8 for the 48-bit SPI-frame.
@@ -172,6 +184,26 @@ uint8_t CRC8(uint64_t SPIframe) {
     }
 
     return crc;
+}
+
+/**
+ * @brief Check if 48-bit MISO frames have any error bits set. Return true on
+ * the first error encountered.
+ *
+ * @param data - pointer to 48-bit MISO frames from sensor
+ *        size - number of frames to check
+ *
+ * @return true = any error bit set
+ *         false = no error
+ */
+bool SCH1_check_48bit_frame_error(uint64_t *data, int size) {
+    for (int i = 0; i < size; i++) {
+        uint64_t value = data[i];
+        if (value & ERROR_FIELD_MASK)
+            return true;
+    }
+
+    return false;
 }
 
 /**
@@ -956,6 +988,43 @@ int SCH1_init(SCH1_filter_t sFilter, SCH1_sensitivity_t sSensitivity,
     return ret;
 }
 
+/**
+ * @brief Read rate, acceleration and temperature data from sensor. Called by
+ * sampling_callback()
+ *
+ * @param data - pointer to "raw" data from sensor
+ *
+ * @return None
+ */
+void SCH1_getData(SCH1_raw_data_t *data) {
+    spi48_send_request(REQ_READ_RATE_X1);
+    uint64_t rate_x_raw = spi48_send_request(REQ_READ_RATE_Y1);
+    uint64_t rate_y_raw = spi48_send_request(REQ_READ_RATE_Z1);
+    uint64_t rate_z_raw = spi48_send_request(REQ_READ_ACC_X1);
+    uint64_t acc_x_raw = spi48_send_request(REQ_READ_ACC_Y1);
+    uint64_t acc_y_raw = spi48_send_request(REQ_READ_ACC_Z1);
+    uint64_t acc_z_raw = spi48_send_request(REQ_READ_TEMP);
+    uint64_t temp_raw = spi48_send_request(REQ_READ_TEMP);
+
+    // Get possible frame errors
+    uint64_t miso_words[] = {rate_x_raw, rate_y_raw, rate_z_raw, acc_x_raw,
+                             acc_y_raw,  acc_z_raw,  temp_raw};
+    data->frame_error = SCH1_check_48bit_frame_error(
+        miso_words, (sizeof(miso_words) / sizeof(uint64_t)));
+
+    // Parse MISO data to structure
+    data->Rate1_raw[0] = SPI48_DATA_INT32(rate_x_raw);
+    data->Rate1_raw[1] = SPI48_DATA_INT32(rate_y_raw);
+    data->Rate1_raw[2] = SPI48_DATA_INT32(rate_z_raw);
+    data->Acc1_raw[0] = SPI48_DATA_INT32(acc_x_raw);
+    data->Acc1_raw[1] = SPI48_DATA_INT32(acc_y_raw);
+    data->Acc1_raw[2] = SPI48_DATA_INT32(acc_z_raw);
+
+    // Temperature data is always 16 bits wide. Drop 4 LSBs as they are not
+    // used.
+    data->Temp_raw = SPI48_DATA_INT32(temp_raw) >> 4;
+}
+
 char toHexChar(uint8_t n) {
     n &= 0xF;
     if (n < 10) {
@@ -964,7 +1033,7 @@ char toHexChar(uint8_t n) {
     return 'A' - 10 + n;
 }
 
-void get_snbr(char* strBuffer) {
+void get_snbr(char *strBuffer) {
     uint16_t sn_id1, sn_id2, sn_id3;
     spi48_send_request(REQ_READ_SN_ID1);
     sn_id1 = SPI48_DATA_UINT16(spi48_send_request(REQ_READ_SN_ID2));
@@ -988,7 +1057,7 @@ void get_snbr(char* strBuffer) {
 }
 
 void setup() {
-    Serial.begin(9600);
+    Serial.begin(115200);
     digitalWrite(EXTRESN_PIN, HIGH);
     digitalWrite(CS_PIN, HIGH);
     pinMode(EXTRESN_PIN, OUTPUT);
@@ -997,11 +1066,11 @@ void setup() {
     pinMode(MISO_PIN, INPUT);
     pinMode(SCK_PIN, OUTPUT);
 
-    SPI.beginTransaction(SPISettings(1000000, MSBFIRST, SPI_MODE0));
+    SPI.beginTransaction(SPISettings(4000000, MSBFIRST, SPI_MODE0));
 
     Serial.println("Initializing sensor...");
     // Initialize the sensor
-    init_status = SCH1_init(FILTER, SENSITIVITY, DECIMATION, false);
+    int init_status = SCH1_init(FILTER, SENSITIVITY, DECIMATION, false);
     if (init_status != SCH1_OK) {
         Serial.print("ERROR: SCH1_init failed with code: ");
         Serial.println(init_status);
@@ -1012,9 +1081,52 @@ void setup() {
     }
     Serial.println("Sensor successfully initialized!");
 
-    char snbr[15];
-    get_snbr(snbr);
-    Serial.println(snbr);
+    char serial_num[15];
+    get_snbr(serial_num);
+    Serial.println(serial_num);
 }
 
-void loop() {}
+void print_sch1_raw_data(SCH1_raw_data_t *data) {
+    Serial.print("Rate1_raw[0]: ");
+    Serial.println(data->Rate1_raw[0]);
+    Serial.print("Rate1_raw[1]: ");
+    Serial.println(data->Rate1_raw[1]);
+    Serial.print("Rate1_raw[2]: ");
+    Serial.println(data->Rate1_raw[2]);
+    // Serial.print("Rate2_raw[0]: ");
+    // Serial.println(data->Rate2_raw[0]);
+    // Serial.print("Rate2_raw[1]: ");
+    // Serial.println(data->Rate2_raw[1]);
+    // Serial.print("Rate2_raw[2]: ");
+    // Serial.println(data->Rate2_raw[2]);
+    Serial.print("Acc1_raw[0]: ");
+    Serial.println(data->Acc1_raw[0]);
+    Serial.print("Acc1_raw[1]: ");
+    Serial.println(data->Acc1_raw[1]);
+    Serial.print("Acc1_raw[2]: ");
+    Serial.println(data->Acc1_raw[2]);
+    // Serial.print("Acc2_raw[0]: ");
+    // Serial.println(data->Acc2_raw[0]);
+    // Serial.print("Acc2_raw[1]: ");
+    // Serial.println(data->Acc2_raw[1]);
+    // Serial.print("Acc2_raw[2]: ");
+    // Serial.println(data->Acc2_raw[2]);
+    // Serial.print("Acc3_raw[0]: ");
+    // Serial.println(data->Acc3_raw[0]);
+    // Serial.print("Acc3_raw[1]: ");
+    // Serial.println(data->Acc3_raw[1]);
+    // Serial.print("Acc3_raw[2]: ");
+    // Serial.println(data->Acc3_raw[2]);
+    Serial.print("Temp_raw: ");
+    Serial.println(data->Temp_raw);
+}
+
+void loop() {
+    SCH1_getData(&SCH1_data);
+    num_samples++;
+    Serial.println();
+    Serial.print("Sample number: ");
+    Serial.println(num_samples);
+    print_sch1_raw_data(&SCH1_data);
+    delay(100);
+}
