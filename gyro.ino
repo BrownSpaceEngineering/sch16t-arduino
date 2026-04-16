@@ -1106,7 +1106,7 @@ void setup() {
     if (init_status != SCH1_OK) {
         Serial.print("ERROR: SCH1_init failed with code: ");
         Serial.println(init_status);
-        Serial.println("Applicaiton halted");
+        Serial.println("Application halted");
         delay(10);
         while (true)
             ;
