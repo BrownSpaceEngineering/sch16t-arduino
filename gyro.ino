@@ -4,6 +4,43 @@
 #include "sch1_util.h"
 #include <SPI.h>
 
+// Circuit Diagram
+// Note that any pins that are Arduino output → Gyroscope input need a voltage
+// divider because the Arduino uses a 5V logic level, while the Gyroscope uses
+// a 3.3V logic level. These are marked in the diagrams, and the voltage divider
+// should be set up as follows, where R2 ≈ 2×R1 (e.g., R1 = 510 Ω, R2 = 1 kΩ).
+//      [Arduino Pin>───────┐
+//                         ┌┴┐
+//                         │ │ R1
+//                         └┬┘
+//                          ├───────<Gyroscope Pin]
+//                         ┌┴┐
+//                         │ │ R2
+//                         └┬┘
+//                          │
+//                          ⏚
+// Arduino pins (→ represents output, ← represents input):
+//      D13  → Gyroscope SCK w/ Voltage Divider
+//      D12  ← Gyroscope MISO
+//      D11  → Gyroscope MOSI w/ Voltage Divider
+//      D10  → Gyroscope CS w/ Voltage Divider
+//      D8   → Gyroscope EXTRESN w/ Voltage Divider
+//      GND  — GND
+//      3.3V — 3.3V
+//
+// Gyroscope pins:
+//                         ┌───────────────────────┐
+//                   GND ──┤ GND               GND ├── GND
+// D8 w/ Voltage Divider ──┤ EXTRESN          V3P3 ├── 3.3V
+//                    NC ──┤                    CS ├── D10 w/ Voltage Divider
+//                    NC ──┤        SCH16XX   MISO ├── D12
+//                    NC ──┤          PCB     MOSI ├── D11 w/ Voltage Divider
+//                   GND ──┤ GND               SCK ├── D13 w/ Voltage Divider
+//                   GND ──┤ GND                   ├── NC
+//                  3.3V ──┤ VDDIO                 │
+//                         └───────────────────────┘
+// The TA8, TA9, and DRY_SYNC pins at the bottom of the board are not connected.
+
 const SCH1_filter_t FILTER = {.Rate12 = 30, .Acc12 = 30, .Acc3 = 30};
 const SCH1_sensitivity_t SENSITIVITY = {
     .Rate1 = 1600, .Rate2 = 1600, .Acc1 = 3200, .Acc2 = 3200, .Acc3 = 3200};
